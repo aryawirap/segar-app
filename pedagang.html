@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>MITRA - SayurDesa (Gojek Style)</title>
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: { sans: ['Inter', 'sans-serif'] },
+                    colors: {
+                        gojekGreen: '#00AA13', // Warna Khas Gojek
+                        gojekDark: '#101820',
+                        gojekGray: '#F3F4F5',
+                        surface: '#FFFFFF',
+                    },
+                    boxShadow: {
+                        'card': '0 1px 6px rgba(0,0,0,0.12)',
+                        'floating': '0 4px 16px rgba(0,0,0,0.15)'
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        body { background-color: #F3F4F5; }
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        [x-cloak] { display: none !important; }
+        
+        /* Smooth Transitions */
+        .fade-enter-active, .fade-leave-active { transition: opacity 0.2s ease; }
+        .fade-enter-start, .fade-leave-end { opacity: 0; }
+        .slide-up-enter-active, .slide-up-leave-active { transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1); }
+        .slide-up-enter-start, .slide-up-leave-end { transform: translateY(100%); }
+    </style>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
+        import { getDatabase, ref, set, onValue } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-database.js";
+
+        // CONFIG SAMA PERSIS
+        const firebaseConfig = {
+            apiKey: "AIzaSyCM2TKHTB3LNA82ebX5dmm7I2LN2JcSujY",
+            authDomain: "sayur-desa.firebaseapp.com",
+            databaseURL: "https://sayur-desa-default-rtdb.asia-southeast1.firebasedatabase.app",
+            projectId: "sayur-desa",
+            storageBucket: "sayur-desa.firebasestorage.app",
+            messagingSenderId: "218600158220",
+            appId: "1:218600158220:web:713aac2ac3026432b12a29",
+            measurementId: "G-MYYHYLR1LQ"
+        };
+
+        const app = initializeApp(firebaseConfig);
+        const database = getDatabase(app);
+        const dbRef = ref(database, 'sayurdesa_data');
+
+        document.addEventListener('alpine:init', () => {
+            Alpine.data('merchantApp', () => ({
+                currentPage: 'dashboard',
+                showDelayModal: false,
+                showHistoryModal: false,
+                showAddStockModal: false,
+                
+                delayInput: { minutes: 15, reason: '' },
+                newItem: { name: '', price: '', stock: 10, unit: 'Ikat', icon: '🥬' },
+                
+                icons: ['🥬', '🥕', '🍅', '🌶️', '🥔', '🍆', '🥒', '🌽', '🥩', '🍗', '🥚', '🍌', '🍊', '🍉', '🐟', '🦐', '🍄', '🍚', '🧊'],
+                units: ['Ikat', 'Kg', 'Bungkus', 'Papan', 'Ekor', 'Sisir', 'Liter'],
+                
+                db: { isActive: false, route: [], currentStopIndex: -1, orders: [], products: [], delayMsg: '' },
+                todayDate: new Date().toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long' }),
+                roadNames: ["Jl. Mawar", "Gg. Kenanga", "Jl. Melati", "Komplek Asri", "Gg. Buntu", "Jl. Utama", "Perum Griya"],
+
+                init() {
+                    onValue(dbRef, (snapshot) => {
+                        const data = snapshot.val();
+                        if (data) {
+                            this.db = data;
+                            if (!this.db.orders) this.db.orders = [];
+                            if (!this.db.products) this.db.products = [];
+                            if (!this.db.delayMsg) this.db.delayMsg = ''; 
+                        } else {
+                            this.loadDefaultStock();
+                        }
+                    });
+                    this.$nextTick(() => { this.initChart(); });
+                },
+
+                initChart() {
+                    const ctx = document.getElementById('incomeChart');
+                    if(ctx) {
+                        if(this.chartInstance) this.chartInstance.destroy();
+                        this.chartInstance = new Chart(ctx, {
+                            type: 'line',
+                            data: {
+                                labels: ['Sn', 'Sl', 'Rb', 'Km', 'Jm', 'Sb', 'Mg'],
+                                datasets: [{
+                                    label: 'Omset',
+                                    data: [150, 230, 180, 320, 290, 450, 100],
+                                    borderColor: '#00AA13',
+                                    backgroundColor: 'rgba(0, 170, 19, 0.05)',
+                                    borderWidth: 2,
+                                    tension: 0.4,
+                                    pointRadius: 0,
+                                    pointHoverRadius: 4
+                                }]
+                            },
+                            options: {
+                                responsive: true,
+                                maintainAspectRatio: false,
+                                plugins: { legend: { display: false } },
+                                scales: { y: { display: false }, x: { display: false } },
+                                layout: { padding: 0 }
+                            }
+                        });
+                    }
+                },
+
+                saveData() { set(dbRef, this.db).catch(err => alert("Gagal: " + err)); },
+                addProduct() {
+                    if(!this.newItem.name || !this.newItem.price) return alert("Isi data dulu bos!");
+                    if(!this.db.products) this.db.products = [];
+                    this.db.products.push({
+                        id: Date.now(),
+                        name: this.newItem.name,
+                        price: parseInt(this.newItem.price),
+                        icon: this.newItem.icon,
+                        stock: parseInt(this.newItem.stock), unit: this.newItem.unit
+                    });
+                    this.saveData();
+                    this.showAddStockModal = false;
+                    this.newItem = { name: '', price: '', stock: 10, unit: 'Ikat', icon: '🥬' };
+                },
+                removeProduct(index) { if(confirm("Hapus barang?")) { this.db.products.splice(index, 1); this.saveData(); } },
+                loadDefaultStock() {
+                    this.db.products = [{ id: 101, name: 'Bayam Hijau', price: 3000, stock: 10, unit: 'Ikat', icon: '🥬' }];
+                    this.saveData();
+                },
+                incrementStock() { this.newItem.stock++; },
+                decrementStock() { if(this.newItem.stock > 0) this.newItem.stock--; },
+                toggleStatus() {
+                    this.db.isActive = !this.db.isActive;
+                    if (this.db.isActive) {
+                        this.generateRoute();
+                        this.db.currentStopIndex = 0;
+                        this.db.delayMsg = '';
+                        this.currentPage = 'selling'; 
+                    } else {
+                        this.db.currentStopIndex = -1;
+                        this.db.delayMsg = '';
+                    }
+                    this.saveData();
+                },
+                generateRoute() {
+                    let startTime = new Date(); startTime.setHours(7, 0, 0);
+                    this.db.route = this.roadNames.sort(() => 0.5 - Math.random()).slice(0, 7).map((name, i) => {
+                        let time = new Date(startTime.getTime() + i * 15 * 60000);
+                        return { name, eta: time.toLocaleTimeString('id-ID', {hour:'2-digit', minute:'2-digit'}) };
+                    });
+                },
+                moveToStop(index) { if (!this.db.isActive) return; this.db.currentStopIndex = index; this.saveData(); },
+                submitDelay() {
+                    this.db.delayMsg = `⚠️ KENDALA: ${this.delayInput.reason || 'Ban Bocor/Hujan'} (${this.delayInput.minutes} mnt)`;
+                    this.saveData();
+                    this.showDelayModal = false;
+                },
+                clearDelay() { if(confirm("Sudah aman?")) { this.db.delayMsg = ''; this.saveData(); } },
+                completeOrder(id) {
+                    const idx = this.db.orders.findIndex(o => o.id === id);
+                    if (idx > -1) { this.db.orders[idx].status = 'done'; this.saveData(); }
+                },
+                get pendingOrders() { return (this.db.orders || []).filter(o => o.status === 'pending'); },
+                get allOrders() { return (this.db.orders || []).slice().sort((a, b) => b.timestamp - a.timestamp); },
+                hardReset() { if(confirm("Reset Total?")) { set(dbRef, null); location.reload(); } }
+            }));
+        });
+    </script>
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+</head>
+
+<body class="flex justify-center min-h-screen">
+    <div x-data="merchantApp" class="w-full max-w-md bg-gojekGray min-h-screen shadow-2xl relative flex flex-col overflow-hidden" x-cloak>
+        
+        <div class="bg-white px-5 py-4 flex justify-between items-center shadow-sm z-20 sticky top-0">
+            <div>
+                <h1 class="text-xl font-bold text-gojekDark">SayurDesa <span class="text-gojekGreen">Partner</span></h1>
+                <p class="text-xs text-slate-500 font-medium" x-text="todayDate"></p>
+            </div>
+            <button @click="hardReset()" class="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-500 hover:text-red-500 transition">
+                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 12"/></svg>
+            </button>
+        </div>
+
+        <div class="flex-1 overflow-y-auto pb-32 no-scrollbar">
+
+            <div x-show="currentPage === 'dashboard'" x-transition.opacity class="p-4 space-y-4">
+                
+                <div class="bg-white rounded-xl p-5 shadow-card border border-slate-50">
+                    <div class="flex items-center justify-between mb-4">
+                        <span class="text-sm font-bold text-slate-700">Status Resto</span>
+                        <div class="flex items-center gap-2">
+                            <span class="w-2.5 h-2.5 rounded-full" :class="db.isActive ? 'bg-gojekGreen animate-pulse' : 'bg-red-500'"></span>
+                            <span class="text-xs font-bold uppercase" :class="db.isActive ? 'text-gojekGreen' : 'text-slate-400'" x-text="db.isActive ? 'Buka' : 'Tutup'"></span>
+                        </div>
+                    </div>
+                    
+                    <button @click="toggleStatus()" class="w-full py-3 rounded-lg font-bold text-sm transition flex items-center justify-center gap-2 border-2"
+                        :class="db.isActive ? 'border-red-500 text-red-500 hover:bg-red-50' : 'bg-gojekGreen border-gojekGreen text-white hover:bg-green-700'">
+                        <span x-text="db.isActive ? 'Tutup Operasional' : 'Buka Operasional'"></span>
+                    </button>
+                    <p class="text-[10px] text-center text-slate-400 mt-2">Pastikan stok sudah siap sebelum buka.</p>
+                </div>
+
+                <div class="grid grid-cols-2 gap-3">
+                    <div class="bg-white p-4 rounded-xl shadow-card">
+                        <div class="text-[10px] font-bold text-slate-400 mb-1 uppercase">Pesanan Baru</div>
+                        <div class="flex justify-between items-center">
+                            <span class="text-2xl font-bold text-gojekDark" x-text="pendingOrders.length"></span>
+                            <div class="w-8 h-8 rounded-full bg-orange-100 flex items-center justify-center text-orange-500"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg></div>
+                        </div>
+                    </div>
+                    <div class="bg-white p-4 rounded-xl shadow-card">
+                        <div class="text-[10px] font-bold text-slate-400 mb-1 uppercase">Total Menu</div>
+                        <div class="flex justify-between items-center">
+                            <span class="text-2xl font-bold text-gojekDark" x-text="db.products.length"></span>
+                            <div class="w-8 h-8 rounded-full bg-green-100 flex items-center justify-center text-gojekGreen"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/></svg></div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="bg-white p-5 rounded-xl shadow-card">
+                    <div class="flex justify-between items-center mb-4">
+                        <h3 class="text-sm font-bold text-gojekDark">Ringkasan Pendapatan</h3>
+                        <button @click="showHistoryModal = true" class="text-xs font-bold text-gojekGreen">Lihat Semua</button>
+                    </div>
+                    <div class="h-24 w-full"><canvas id="incomeChart"></canvas></div>
+                </div>
+            </div>
+
+            <div x-show="currentPage === 'selling'" x-transition.opacity>
+                <div class="bg-blue-50 px-4 py-3 border-b border-blue-100 flex justify-between items-center">
+                    <h2 class="font-bold text-sm text-blue-800">Mode Perjalanan</h2>
+                    <div x-show="db.isActive" class="flex items-center gap-2">
+                        <span class="text-[10px] font-bold text-blue-600 uppercase">Live GPS On</span>
+                        <div class="w-2 h-2 bg-blue-600 rounded-full animate-pulse"></div>
+                    </div>
+                </div>
+
+                <div class="p-4" x-show="db.isActive">
+                    <div class="mb-4">
+                        <template x-if="!db.delayMsg">
+                            <button @click="showDelayModal = true" class="w-full bg-white border border-slate-200 p-3 rounded-xl shadow-sm flex items-center justify-between active:bg-slate-50 transition">
+                                <div class="flex items-center gap-3">
+                                    <div class="w-8 h-8 bg-red-100 rounded-full flex items-center justify-center text-red-500"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg></div>
+                                    <div class="text-left"><p class="text-xs font-bold text-slate-700">Info Keterlambatan</p><p class="text-[10px] text-slate-400">Beritahu pelanggan jika ada kendala</p></div>
+                                </div>
+                                <div class="text-slate-300">➜</div>
+                            </button>
+                        </template>
+                        <template x-if="db.delayMsg">
+                            <div class="bg-red-50 border border-red-100 p-4 rounded-xl">
+                                <p class="text-xs font-bold text-red-600 mb-2" x-text="db.delayMsg"></p>
+                                <button @click="clearDelay()" class="text-[10px] font-bold bg-red-600 text-white px-3 py-1.5 rounded-full">Selesaikan Masalah</button>
+                            </div>
+                        </template>
+                    </div>
+
+                    <div class="bg-white p-5 rounded-xl shadow-card mb-6">
+                        <h3 class="font-bold text-sm text-gojekDark mb-4">Rute Hari Ini</h3>
+                        <div class="relative border-l-2 border-slate-100 ml-2 space-y-6 pl-5">
+                            <template x-for="(stop, index) in db.route" :key="index">
+                                <div class="relative cursor-pointer" @click="moveToStop(index)">
+                                    <div class="absolute -left-[27px] top-1 w-3.5 h-3.5 rounded-full border-2 transition-all"
+                                         :class="index === db.currentStopIndex ? 'bg-gojekGreen border-gojekGreen ring-2 ring-green-100' : (index < db.currentStopIndex ? 'bg-slate-300 border-slate-300' : 'bg-white border-slate-300')"></div>
+                                    <div :class="index === db.currentStopIndex ? 'opacity-100' : 'opacity-60'">
+                                        <div class="flex justify-between items-start">
+                                            <h4 class="text-sm font-bold text-slate-800" x-text="stop.name"></h4>
+                                            <span class="text-[10px] font-mono text-slate-500 bg-slate-100 px-1 rounded" x-text="stop.eta"></span>
+                                        </div>
+                                        <p x-show="index === db.currentStopIndex" class="text-[10px] text-gojekGreen font-bold mt-1">● Sedang Disini</p>
+                                    </div>
+                                </div>
+                            </template>
+                        </div>
+                    </div>
+
+                    <h3 class="font-bold text-sm text-slate-700 mb-3 px-1">Pesanan Masuk <span class="text-slate-400 font-normal" x-text="'('+pendingOrders.length+')'"></span></h3>
+                    <div class="space-y-3">
+                        <template x-for="order in pendingOrders" :key="order.id">
+                            <div class="bg-white p-4 rounded-xl shadow-card border-l-4" :class="order.paymentMethod === 'QRIS' ? 'border-blue-500' : 'border-gojekGreen'">
+                                <div class="flex justify-between mb-2">
+                                    <span class="font-bold text-sm text-gojekDark" x-text="order.customerName"></span>
+                                    <span class="text-[10px] font-bold px-1.5 py-0.5 rounded border" :class="order.paymentMethod === 'QRIS' ? 'text-blue-600 border-blue-200 bg-blue-50' : 'text-green-600 border-green-200 bg-green-50'" x-text="order.paymentMethod"></span>
+                                </div>
+                                <p class="text-xs text-slate-500 mb-3" x-text="order.items"></p>
+                                <div class="flex justify-between items-center pt-3 border-t border-slate-50">
+                                    <span class="font-bold text-gojekDark" x-text="'Rp ' + order.total.toLocaleString('id-ID')"></span>
+                                    <button @click="completeOrder(order.id)" class="bg-gojekGreen text-white px-4 py-1.5 rounded-full text-xs font-bold shadow-sm">Selesaikan</button>
+                                </div>
+                            </div>
+                        </template>
+                        <div x-show="pendingOrders.length === 0" class="text-center py-8">
+                            <p class="text-xs text-slate-400">Belum ada pesanan aktif</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div x-show="!db.isActive" class="flex flex-col items-center justify-center p-10 mt-10 text-center">
+                    <div class="w-24 h-24 bg-slate-200 rounded-full flex items-center justify-center text-4xl grayscale mb-4">🏠</div>
+                    <h3 class="font-bold text-gojekDark">Resto Tutup</h3>
+                    <p class="text-xs text-slate-500 mt-2">Aktifkan status di Beranda untuk mulai jualan.</p>
+                </div>
+            </div>
+
+            <div x-show="currentPage === 'stock'" x-transition.opacity>
+                <div class="bg-white px-5 py-4 flex justify-between items-center shadow-sm sticky top-0 z-10">
+                    <h2 class="font-bold text-lg text-gojekDark">Daftar Menu</h2>
+                    <button @click="showAddStockModal = true" class="text-gojekGreen font-bold text-sm flex items-center gap-1">
+                        <span class="text-lg">+</span> Tambah
+                    </button>
+                </div>
+
+                <div class="p-4 space-y-3 pb-24">
+                    <template x-for="(item, index) in db.products" :key="index">
+                        <div class="flex items-center gap-3 bg-white p-3 rounded-xl shadow-card border border-transparent hover:border-green-100">
+                            <div class="w-14 h-14 bg-slate-50 rounded-lg flex items-center justify-center text-2xl" x-text="item.icon"></div>
+                            <div class="flex-1">
+                                <h4 class="font-bold text-sm text-gojekDark" x-text="item.name"></h4>
+                                <div class="flex items-center gap-2 mt-1">
+                                    <span class="text-[10px] text-slate-500" x-text="item.stock + ' ' + item.unit"></span>
+                                    <span class="w-1 h-1 bg-slate-300 rounded-full"></span>
+                                    <span class="text-[10px] font-bold text-gojekDark" x-text="'Rp ' + item.price.toLocaleString('id-ID')"></span>
+                                </div>
+                            </div>
+                            <button @click="removeProduct(index)" class="w-8 h-8 flex items-center justify-center text-slate-300 hover:text-red-500">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
+                            </button>
+                        </div>
+                    </template>
+                </div>
+            </div>
+
+        </div>
+
+        <div class="fixed bottom-0 w-full max-w-md bg-white border-t border-slate-100 z-40 px-6 py-2 flex justify-between items-center">
+            <button @click="currentPage = 'dashboard'" class="flex flex-col items-center gap-1 p-2 w-20" :class="currentPage === 'dashboard' ? 'text-gojekGreen' : 'text-slate-400'">
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M3 13h1v7c0 1.103.897 2 2 2h12c1.103 0 2-.897 2-2v-7h1a1 1 0 0 0 .707-1.707l-9-9a1 1 0 0 0-1.414 0l-9 9A1 1 0 0 0 3 13zm7 7v-5h4v5h-4z"></path></svg>
+                <span class="text-[10px] font-bold">Beranda</span>
+            </button>
+            
+            <button @click="currentPage = 'selling'" class="flex flex-col items-center gap-1 p-2 w-20" :class="currentPage === 'selling' ? 'text-gojekGreen' : 'text-slate-400'">
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.486 2 2 6.486 2 12s4.486 10 10 10 10-4.486 10-10S17.514 2 12 2zm0 18c-4.411 0-8-3.589-8-8s3.589-8 8-8 8 3.589 8 8-3.589 8-8 8z"/><circle cx="12" cy="12" r="3"/></svg>
+                <span class="text-[10px] font-bold">Jalan</span>
+            </button>
+
+            <button @click="currentPage = 'stock'" class="flex flex-col items-center gap-1 p-2 w-20" :class="currentPage === 'stock' ? 'text-gojekGreen' : 'text-slate-400'">
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M4 6h16v2H4zm0 5h16v2H4zm0 5h16v2H4z"></path></svg>
+                <span class="text-[10px] font-bold">Menu</span>
+            </button>
+        </div>
+
+        <div x-show="showAddStockModal" class="fixed inset-0 bg-black/50 z-50" @click="showAddStockModal = false" x-transition.opacity></div>
+        <div x-show="showAddStockModal" class="fixed bottom-0 left-0 w-full max-w-md bg-white z-50 rounded-t-2xl p-5 shadow-2xl h-[75vh] flex flex-col"
+             x-transition:enter="slide-up-enter-active" x-transition:enter-start="slide-up-enter-start">
+            
+            <div class="w-10 h-1 bg-slate-300 rounded-full mx-auto mb-5"></div>
+            <h3 class="text-lg font-bold text-gojekDark mb-5">Tambah Menu Baru</h3>
+            
+            <div class="flex-1 overflow-y-auto no-scrollbar space-y-4 pb-4">
+                <div>
+                    <label class="text-xs font-bold text-slate-500">Pilih Ikon</label>
+                    <div class="flex gap-3 overflow-x-auto pb-2 mt-2 no-scrollbar">
+                        <template x-for="icon in icons">
+                            <button @click="newItem.icon = icon" class="text-2xl w-12 h-12 flex-shrink-0 flex items-center justify-center rounded-lg border transition"
+                                :class="newItem.icon === icon ? 'bg-green-50 border-gojekGreen' : 'bg-white border-slate-200'">
+                                <span x-text="icon"></span>
+                            </button>
+                        </template>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="text-xs font-bold text-slate-500">Nama Produk</label>
+                    <input type="text" x-model="newItem.name" class="w-full border border-slate-300 rounded-lg text-sm p-3 mt-1 focus:border-gojekGreen focus:ring-1 focus:ring-gojekGreen outline-none transition">
+                </div>
+
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="text-xs font-bold text-slate-500">Harga</label>
+                        <input type="number" x-model="newItem.price" class="w-full border border-slate-300 rounded-lg text-sm p-3 mt-1 focus:border-gojekGreen outline-none">
+                    </div>
+                    <div>
+                        <label class="text-xs font-bold text-slate-500">Satuan</label>
+                        <select x-model="newItem.unit" class="w-full border border-slate-300 rounded-lg text-sm p-3 mt-1 bg-white focus:border-gojekGreen outline-none">
+                            <template x-for="u in units"><option :value="u" x-text="u"></option></template>
+                        </select>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="text-xs font-bold text-slate-500">Stok Awal</label>
+                    <div class="flex items-center gap-3 mt-1">
+                        <button @click="decrementStock()" class="w-10 h-10 border border-slate-300 rounded-lg font-bold text-slate-500 hover:bg-slate-50">-</button>
+                        <input type="number" x-model="newItem.stock" class="w-16 text-center border-none font-bold text-lg p-0 focus:ring-0">
+                        <button @click="incrementStock()" class="w-10 h-10 bg-gojekGreen text-white rounded-lg font-bold hover:bg-green-700">+</button>
+                    </div>
+                </div>
+            </div>
+            <button @click="addProduct()" class="w-full bg-gojekGreen text-white py-3 rounded-full font-bold shadow-md">Simpan Menu</button>
+        </div>
+
+        <div x-show="showDelayModal" class="fixed inset-0 bg-black/50 z-50" @click="showDelayModal = false" x-transition.opacity></div>
+        <div x-show="showDelayModal" class="fixed bottom-0 left-0 w-full max-w-md bg-white z-50 rounded-t-2xl p-5 shadow-2xl" 
+             x-transition:enter="slide-up-enter-active" x-transition:enter-start="slide-up-enter-start">
+            <div class="w-10 h-1 bg-slate-300 rounded-full mx-auto mb-5"></div>
+            <h3 class="text-lg font-bold text-gojekDark mb-4">Lapor Kendala</h3>
+            
+            <div class="flex gap-2 mb-4">
+                <button @click="delayInput.minutes = 15" class="flex-1 py-2 border rounded-full text-xs font-bold transition" :class="delayInput.minutes === 15 ? 'border-gojekGreen bg-green-50 text-gojekGreen' : 'border-slate-200 text-slate-500'">15 Mnt</button>
+                <button @click="delayInput.minutes = 30" class="flex-1 py-2 border rounded-full text-xs font-bold transition" :class="delayInput.minutes === 30 ? 'border-gojekGreen bg-green-50 text-gojekGreen' : 'border-slate-200 text-slate-500'">30 Mnt</button>
+                <button @click="delayInput.minutes = 60" class="flex-1 py-2 border rounded-full text-xs font-bold transition" :class="delayInput.minutes === 60 ? 'border-gojekGreen bg-green-50 text-gojekGreen' : 'border-slate-200 text-slate-500'">1 Jam</button>
+            </div>
+            
+            <textarea x-model="delayInput.reason" placeholder="Tulis alasan disini..." class="w-full border border-slate-300 rounded-xl text-sm p-3 mb-4 focus:border-gojekGreen outline-none h-24 resize-none"></textarea>
+            
+            <button @click="submitDelay()" class="w-full bg-gojekGreen text-white py-3 rounded-full font-bold">Kirim Laporan</button>
+        </div>
+
+        <div x-show="showHistoryModal" class="fixed inset-0 bg-black/50 z-50" @click="showHistoryModal = false" x-transition.opacity></div>
+        <div x-show="showHistoryModal" class="fixed bottom-0 left-0 w-full max-w-md bg-white z-50 rounded-t-2xl p-5 shadow-2xl h-[80vh] flex flex-col" 
+             x-transition:enter="slide-up-enter-active" x-transition:enter-start="slide-up-enter-start">
+            <div class="w-10 h-1 bg-slate-300 rounded-full mx-auto mb-5"></div>
+            <h3 class="text-lg font-bold text-gojekDark mb-4">Riwayat Transaksi</h3>
+            
+            <div class="flex-1 overflow-y-auto no-scrollbar space-y-4">
+                <template x-for="order in allOrders" :key="order.id">
+                    <div class="bg-white p-4 rounded-xl border border-slate-100 shadow-sm">
+                        <div class="flex justify-between items-center mb-2">
+                            <span class="text-[10px] text-slate-400 font-bold" x-text="new Date(order.timestamp).toLocaleString()"></span>
+                            <span class="text-[10px] px-2 py-0.5 rounded font-bold uppercase"
+                                  :class="order.status === 'done' ? 'bg-green-50 text-green-600' : 'bg-orange-50 text-orange-600'"
+                                  x-text="order.status === 'done' ? 'SELESAI' : 'PROSES'"></span>
+                        </div>
+                        <p class="font-bold text-sm text-gojekDark" x-text="order.customerName"></p>
+                        <p class="text-xs text-slate-500 mb-2 truncate" x-text="order.items"></p>
+                        <div class="flex justify-between border-t border-slate-50 pt-2">
+                            <span class="text-xs text-slate-400">Total</span>
+                            <span class="text-sm font-bold text-gojekGreen" x-text="'Rp ' + order.total.toLocaleString('id-ID')"></span>
+                        </div>
+                    </div>
+                </template>
+                <div x-show="allOrders.length === 0" class="text-center py-10 opacity-40 text-xs">Belum ada data.</div>
+            </div>
+        </div>
+
+    </div>
+</body>
+</html>

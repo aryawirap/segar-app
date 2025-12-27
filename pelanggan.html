@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>WARGA - SayurDesa (Gojek Style)</title>
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: { sans: ['Inter', 'sans-serif'] },
+                    colors: {
+                        gojekGreen: '#00AA13',
+                        gojekBlue: '#00AED6', // Tetap biru ala GoPay tapi namanya beda
+                        gojekDark: '#101820',
+                        gojekRed: '#EE2737',
+                        surface: '#FFFFFF',
+                        bgGray: '#F3F4F5'
+                    },
+                    boxShadow: {
+                        'card': '0 1px 6px 0 rgba(0,0,0,0.1)',
+                        'nav': '0 -2px 10px rgba(0,0,0,0.05)'
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        body { background-color: #F3F4F5; }
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        [x-cloak] { display: none !important; }
+        
+        .fade-enter-active, .fade-leave-active { transition: opacity 0.2s ease; }
+        .fade-enter-start, .fade-leave-end { opacity: 0; }
+        .slide-up-enter-active, .slide-up-leave-active { transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1); }
+        .slide-up-enter-start, .slide-up-leave-end { transform: translateY(100%); }
+
+        .marker-emoji {
+            font-size: 36px;
+            line-height: 1;
+            text-align: center;
+            filter: drop-shadow(0 2px 4px rgba(0,0,0,0.2));
+            transition: all 1s ease-in-out;
+        }
+    </style>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
+        import { getDatabase, ref, set, onValue } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-database.js";
+
+        // CONFIG SAMA PERSIS
+        const firebaseConfig = {
+            apiKey: "AIzaSyCM2TKHTB3LNA82ebX5dmm7I2LN2JcSujY",
+            authDomain: "sayur-desa.firebaseapp.com",
+            databaseURL: "https://sayur-desa-default-rtdb.asia-southeast1.firebasedatabase.app",
+            projectId: "sayur-desa",
+            storageBucket: "sayur-desa.firebasestorage.app",
+            messagingSenderId: "218600158220",
+            appId: "1:218600158220:web:713aac2ac3026432b12a29",
+            measurementId: "G-MYYHYLR1LQ"
+        };
+
+        const app = initializeApp(firebaseConfig);
+        const database = getDatabase(app);
+        const dbRef = ref(database, 'sayurdesa_data');
+        const routeCoords = [[-6.4025, 106.7942], [-6.4030, 106.7950], [-6.4035, 106.7945], [-6.4040, 106.7938], [-6.4045, 106.7930], [-6.4042, 106.7925], [-6.4030, 106.7930]];
+
+        document.addEventListener('alpine:init', () => {
+            Alpine.data('pelangganPro', () => ({
+                currentPage: 'home',
+                db: { isActive: false, route: [], currentStopIndex: -1, products: [], orders: [], delayMsg: '' },
+                cart: [],
+                showCheckout: false,
+                showDetailModal: false,
+                selectedOrder: null,
+                paymentMethod: '',
+                myIdentity: 'Warga RT ' + Math.ceil(Math.random()*10),
+                map: null, motorMarker: null, routePolyline: null,
+
+                init() {
+                    onValue(dbRef, (snapshot) => {
+                        const data = snapshot.val();
+                        if (data) {
+                            this.db = data;
+                            if(!this.db.products) this.db.products = [];
+                            if(!this.db.orders) this.db.orders = [];
+                            if(!this.db.delayMsg) this.db.delayMsg = '';
+                            this.$nextTick(() => { if (this.db.isActive) { this.initMap(); this.updateMotorPosition(); } });
+                        }
+                    });
+                },
+                initMap() {
+                    if (this.map) return;
+                    const startCoords = routeCoords[0];
+                    this.map = L.map('map', { zoomControl: false, attributionControl: false }).setView(startCoords, 16);
+                    L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', { maxZoom: 20 }).addTo(this.map);
+                    this.routePolyline = L.polyline(routeCoords, { color: '#00AA13', weight: 6, opacity: 0.8, lineCap: 'round' }).addTo(this.map);
+                    routeCoords.forEach((coord) => { L.circleMarker(coord, { radius: 4, fillColor: '#fff', color: '#888', weight: 1, opacity: 1, fillOpacity: 1 }).addTo(this.map); });
+                    const motorIcon = L.divIcon({ className: 'marker-emoji', html: '🛵', iconSize: [40, 40], iconAnchor: [20, 20] });
+                    this.motorMarker = L.marker(startCoords, { icon: motorIcon }).addTo(this.map);
+                },
+                updateMotorPosition() {
+                    if (!this.map || !this.motorMarker) return;
+                    const currentIndex = this.db.currentStopIndex;
+                    if (currentIndex >= 0 && currentIndex < routeCoords.length) {
+                        const newLatLng = routeCoords[currentIndex];
+                        this.motorMarker.setLatLng(newLatLng);
+                        this.map.flyTo(newLatLng, 17, { animate: true, duration: 1.5 });
+                    }
+                },
+                get currentLocationName() {
+                    if (this.db.route && this.db.currentStopIndex >= 0 && this.db.route[this.db.currentStopIndex]) return this.db.route[this.db.currentStopIndex].name;
+                    return "Sedang OTW...";
+                },
+                get cartTotal() { return this.cart.reduce((sum, item) => sum + item.price, 0); },
+                get myOrders() { return (this.db.orders || []).filter(o => o.customerName === this.myIdentity).reverse(); },
+                addToCart(item) {
+                    const countInCart = this.cart.filter(c => c.id === item.id).length;
+                    if (countInCart >= item.stock) return alert("Stok habis kak!");
+                    this.cart.push(item);
+                },
+                openCheckout() { if (this.cart.length > 0) this.showCheckout = true; },
+                openDetail(order) { this.selectedOrder = order; this.showDetailModal = true; },
+                processOrder() {
+                    const itemsDetail = JSON.parse(JSON.stringify(this.cart));
+                    const newOrder = {
+                        id: Date.now(), customerName: this.myIdentity, address: 'Rumah No. ' + Math.ceil(Math.random()*50),
+                        items: this.cart.map(i => i.name).join(', ') + ` (${this.cart.length} item)`, itemsDetail: itemsDetail, total: this.cartTotal, paymentMethod: this.paymentMethod, status: 'pending', timestamp: Date.now()
+                    };
+                    this.cart.forEach(cartItem => { const idx = this.db.products.findIndex(p => p.id === cartItem.id); if(idx > -1 && this.db.products[idx].stock > 0) this.db.products[idx].stock -= 1; });
+                    if(!this.db.orders) this.db.orders = [];
+                    this.db.orders.push(newOrder);
+                    set(dbRef, this.db).then(() => { alert("Pesanan Berhasil!"); this.cart = []; this.showCheckout = false; this.paymentMethod = ''; this.currentPage = 'history'; }).catch((err) => alert("Gagal: " + err));
+                }
+            }));
+        });
+    </script>
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+</head>
+
+<body class="flex justify-center min-h-screen">
+    <div x-data="pelangganPro" class="w-full max-w-md bg-bgGray min-h-screen shadow-2xl relative flex flex-col overflow-hidden" x-cloak>
+
+        <div class="bg-white sticky top-0 z-30 shadow-nav transition-all duration-300">
+            <div class="px-5 pt-4 pb-2 flex gap-3">
+                <div class="flex-1 bg-slate-100 rounded-full flex items-center px-4 py-2 gap-2 border border-slate-200">
+                    <svg class="text-slate-500 w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
+                    <span class="text-xs text-slate-400 font-medium">Cari sayur mayur...</span>
+                </div>
+                <div class="w-9 h-9 bg-green-50 rounded-full flex items-center justify-center text-gojekGreen">
+                    <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg>
+                </div>
+            </div>
+
+            <div class="px-5 pb-4" x-show="currentPage === 'home'" x-transition:enter="transition ease-out duration-200" x-transition:enter-start="opacity-0 -translate-y-2" x-transition:enter-end="opacity-100 translate-y-0" x-transition:leave="transition ease-in duration-150" x-transition:leave-start="opacity-100 translate-y-0" x-transition:leave-end="opacity-0 -translate-y-2">
+                <div class="bg-gojekBlue rounded-2xl p-3 flex justify-between items-center text-white shadow-lg shadow-blue-200">
+                    <div class="flex flex-col pl-2">
+                        <span class="text-[10px] font-bold opacity-90 bg-white/20 w-fit px-2 rounded mb-1">Saldo SEGAR</span>
+                        <span class="font-bold text-sm">Rp 150.000</span>
+                        <span class="text-[10px] text-blue-100">Klik untuk riwayat</span>
+                    </div>
+                    <div class="flex gap-4 pr-2">
+                        <div class="flex flex-col items-center gap-1"><div class="w-6 h-6 bg-white rounded-md flex items-center justify-center text-gojekBlue text-xs font-bold">↑</div><span class="text-[8px] font-bold">Bayar</span></div>
+                        <div class="flex flex-col items-center gap-1"><div class="w-6 h-6 bg-white rounded-md flex items-center justify-center text-gojekBlue text-xs font-bold">+</div><span class="text-[8px] font-bold">Isi</span></div>
+                        <div class="flex flex-col items-center gap-1"><div class="w-6 h-6 bg-white rounded-md flex items-center justify-center text-gojekBlue text-xs font-bold">•••</div><span class="text-[8px] font-bold">Lainnya</span></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div x-show="db.delayMsg" class="bg-gojekRed text-white px-4 py-2 text-xs font-bold text-center animate-pulse z-20" x-text="'⚠️ ' + db.delayMsg"></div>
+
+        <div class="flex-1 overflow-y-auto pb-32 no-scrollbar">
+            
+            <div x-show="currentPage === 'home'" x-transition.opacity class="p-5 space-y-6">
+                <div class="grid grid-cols-4 gap-2">
+                    <button @click="currentPage = 'shop'" class="flex flex-col items-center gap-2 group">
+                        <div class="w-12 h-12 rounded-full bg-green-100 flex items-center justify-center border border-green-200 group-active:scale-95 transition">
+                            <span class="text-xl">🥦</span>
+                        </div>
+                        <span class="text-[10px] font-bold text-slate-700">SayurDesa</span>
+                    </button>
+                    <button @click="currentPage = 'history'" class="flex flex-col items-center gap-2 group">
+                        <div class="w-12 h-12 rounded-full bg-blue-100 flex items-center justify-center border border-blue-200 group-active:scale-95 transition">
+                            <span class="text-xl">📃</span>
+                        </div>
+                        <span class="text-[10px] font-bold text-slate-700">Riwayat</span>
+                    </button>
+                    <div class="flex flex-col items-center gap-2 opacity-50">
+                        <div class="w-12 h-12 rounded-full bg-red-100 flex items-center justify-center border border-red-200"><span class="text-xl">⚡</span></div>
+                        <span class="text-[10px] font-bold text-slate-700">Promo</span>
+                    </div>
+                    <div class="flex flex-col items-center gap-2 opacity-50">
+                        <div class="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center border border-slate-200"><span class="text-xl">⋯</span></div>
+                        <span class="text-[10px] font-bold text-slate-700">Lainnya</span>
+                    </div>
+                </div>
+
+                <div>
+                    <h3 class="font-bold text-lg text-gojekDark mb-3">Pantau Langsung</h3>
+                    <div class="bg-white p-3 rounded-2xl shadow-card border border-slate-100">
+                        <div id="map" class="h-48 w-full rounded-xl bg-slate-100 mb-3 z-0"></div>
+                        <div class="flex items-center justify-between">
+                            <div>
+                                <p class="text-[10px] text-slate-400 font-bold uppercase">Posisi Pedagang</p>
+                                <p class="text-sm font-bold text-gojekDark" x-text="currentLocationName"></p>
+                            </div>
+                            <div class="px-3 py-1 bg-green-50 text-gojekGreen rounded-full text-xs font-bold border border-green-100" x-text="db.isActive ? 'Sedang Jalan' : 'Offline'"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="rounded-2xl overflow-hidden shadow-card">
+                    <div class="bg-gradient-to-r from-gojekGreen to-emerald-600 p-4 text-white flex justify-between items-center relative">
+                        <div class="relative z-10">
+                            <h4 class="font-bold">Diskon Kilat 50%</h4>
+                            <p class="text-xs opacity-90">Khusus kangkung sore ini!</p>
+                        </div>
+                        <div class="text-4xl opacity-20 rotate-12 absolute right-4">🥬</div>
+                    </div>
+                </div>
+            </div>
+
+            <div x-show="currentPage === 'shop'" x-transition.opacity class="p-5">
+                <h2 class="font-bold text-xl text-gojekDark mb-4">Belanja Sayur</h2>
+                <div class="space-y-4 pb-24">
+                    <div x-show="!db.isActive" class="bg-slate-100 p-4 rounded-xl text-center text-xs text-slate-500 font-bold">Pedagang belum keliling, tapi boleh pesan dulu.</div>
+                    
+                    <template x-for="item in db.products" :key="item.id">
+                        <div class="bg-white p-3 rounded-xl border border-slate-100 shadow-card flex gap-4">
+                            <div class="w-20 h-20 bg-slate-50 rounded-lg flex items-center justify-center text-4xl flex-shrink-0" x-text="item.icon"></div>
+                            <div class="flex-1 flex flex-col justify-between">
+                                <div>
+                                    <h4 class="font-bold text-sm text-gojekDark" x-text="item.name"></h4>
+                                    <p class="text-[10px] text-slate-400" x-text="item.stock + ' ' + (item.unit || '') + ' tersedia'"></p>
+                                </div>
+                                <div class="flex justify-between items-end">
+                                    <p class="font-bold text-sm text-gojekDark" x-text="'Rp ' + item.price.toLocaleString('id-ID')"></p>
+                                    <button @click="addToCart(item)" :disabled="item.stock <= 0" class="px-4 py-1.5 rounded-full text-xs font-bold border transition"
+                                            :class="item.stock > 0 ? 'border-gojekGreen text-gojekGreen hover:bg-green-50' : 'bg-slate-100 text-slate-400 border-slate-200'">
+                                        <span x-text="item.stock > 0 ? 'Tambah' : 'Habis'"></span>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </template>
+                </div>
+            </div>
+
+            <div x-show="currentPage === 'history'" x-transition.opacity class="p-5">
+                <h2 class="font-bold text-xl text-gojekDark mb-4">Riwayat Pesanan</h2>
+                <div class="space-y-4 pb-24">
+                    <template x-for="order in myOrders" :key="order.id">
+                        <div @click="openDetail(order)" class="bg-white p-4 rounded-xl shadow-card border border-slate-100 cursor-pointer hover:bg-slate-50 transition">
+                            <div class="flex items-center gap-3 mb-3 border-b border-slate-50 pb-3">
+                                <div class="w-8 h-8 rounded-full bg-green-100 flex items-center justify-center text-lg">🥣</div>
+                                <div>
+                                    <p class="text-xs font-bold text-gojekDark">SayurDesa</p>
+                                    <p class="text-[10px] text-slate-400" x-text="new Date(order.timestamp).toLocaleDateString()"></p>
+                                </div>
+                                <span class="ml-auto text-[10px] font-bold px-2 py-1 rounded-full uppercase" :class="order.status === 'done' ? 'bg-green-100 text-green-700' : 'bg-orange-100 text-orange-700'" x-text="order.status"></span>
+                            </div>
+                            <p class="text-sm font-bold text-gojekDark mb-1" x-text="order.items"></p>
+                            <p class="text-xs text-slate-500" x-text="'Total: Rp ' + order.total.toLocaleString('id-ID')"></p>
+                        </div>
+                    </template>
+                </div>
+            </div>
+
+        </div>
+
+        <div x-show="currentPage === 'shop' && cart.length > 0" class="fixed bottom-24 left-0 right-0 px-5 z-40 w-full max-w-md mx-auto">
+            <button @click="openCheckout()" class="w-full bg-gojekGreen text-white p-4 rounded-full shadow-lg flex justify-between items-center font-bold">
+                <div class="flex flex-col items-start leading-tight pl-2">
+                    <span class="text-xs opacity-90" x-text="cart.length + ' Item'"></span>
+                    <span x-text="'Rp ' + cartTotal.toLocaleString('id-ID')"></span>
+                </div>
+                <div class="flex items-center gap-2 pr-2">
+                    <span class="text-sm">Lanjut</span>
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"></path></svg>
+                </div>
+            </button>
+        </div>
+
+        <div class="fixed bottom-0 w-full max-w-md bg-white border-t border-slate-100 z-40 px-6 py-2 flex justify-between items-center">
+            <button @click="currentPage = 'home'" class="flex flex-col items-center gap-1 p-2 w-20" :class="currentPage === 'home' ? 'text-gojekGreen' : 'text-slate-400'">
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M3 13h1v7c0 1.103.897 2 2 2h12c1.103 0 2-.897 2-2v-7h1a1 1 0 0 0 .707-1.707l-9-9a1 1 0 0 0-1.414 0l-9 9A1 1 0 0 0 3 13zm7 7v-5h4v5h-4z"></path></svg>
+                <span class="text-[10px] font-bold">Beranda</span>
+            </button>
+            <button @click="currentPage = 'shop'" class="flex flex-col items-center gap-1 p-2 w-20" :class="currentPage === 'shop' ? 'text-gojekGreen' : 'text-slate-400'">
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M21.822 7.431A1 1 0 0 0 21 7H7.333L6.179 4.23A1.994 1.994 0 0 0 4.333 3H2v2h2.333l4.744 11.385A1 1 0 0 0 10 17h8c.417 0 .79-.259.937-.648l3-8a1 1 0 0 0-.115-.921z"></path><circle cx="10" cy="21" r="2"></circle><circle cx="17" cy="21" r="2"></circle></svg>
+                <span class="text-[10px] font-bold">Belanja</span>
+            </button>
+            <button @click="currentPage = 'history'" class="flex flex-col items-center gap-1 p-2 w-20" :class="currentPage === 'history' ? 'text-gojekGreen' : 'text-slate-400'">
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.486 2 2 6.486 2 12s4.486 10 10 10 10-4.486 10-10S17.514 2 12 2zm0 18c-4.411 0-8-3.589-8-8s3.589-8 8-8 8 3.589 8 8-3.589 8-8 8z"/><path d="M13 7h-2v6h6v-2h-4z"/></svg>
+                <span class="text-[10px] font-bold">Pesanan</span>
+            </button>
+        </div>
+
+        <div x-show="showCheckout" class="fixed inset-0 bg-black/50 z-50" @click="showCheckout = false" x-transition.opacity></div>
+        <div x-show="showCheckout" class="fixed bottom-0 left-0 w-full max-w-md bg-white z-50 rounded-t-2xl p-5 shadow-2xl h-[70vh] flex flex-col" x-transition:enter="slide-up-enter-active" x-transition:enter-start="slide-up-enter-start">
+            <div class="w-10 h-1 bg-slate-300 rounded-full mx-auto mb-5"></div>
+            <h3 class="text-lg font-bold text-gojekDark mb-4">Ringkasan Pembayaran</h3>
+            <div class="flex-1 overflow-y-auto no-scrollbar mb-4 space-y-3">
+                <template x-for="item in cart">
+                    <div class="flex justify-between items-center pb-2 border-b border-slate-50">
+                        <span class="text-sm font-medium text-slate-700" x-text="item.name"></span>
+                        <span class="text-sm font-bold text-gojekDark" x-text="'Rp ' + item.price.toLocaleString('id-ID')"></span>
+                    </div>
+                </template>
+            </div>
+            <div class="bg-slate-50 p-3 rounded-lg flex justify-between items-center mb-4">
+                <span class="font-bold text-sm text-slate-600">Total Tagihan</span>
+                <span class="font-bold text-lg text-gojekDark" x-text="'Rp ' + cartTotal.toLocaleString('id-ID')"></span>
+            </div>
+            <p class="text-xs font-bold text-slate-500 mb-2">Metode Pembayaran</p>
+            <div class="flex gap-3 mb-4">
+                <button @click="paymentMethod = 'Tunai'" class="flex-1 py-3 border rounded-lg flex flex-col items-center gap-1 transition" :class="paymentMethod === 'Tunai' ? 'border-gojekGreen bg-green-50 text-gojekGreen' : 'border-slate-200 text-slate-400'">
+                    <span class="text-lg">💵</span><span class="text-[10px] font-bold">Tunai</span>
+                </button>
+                <button @click="paymentMethod = 'QRIS'" class="flex-1 py-3 border rounded-lg flex flex-col items-center gap-1 transition" :class="paymentMethod === 'QRIS' ? 'border-gojekBlue bg-blue-50 text-gojekBlue' : 'border-slate-200 text-slate-400'">
+                    <span class="text-lg">📷</span><span class="text-[10px] font-bold">QRIS</span>
+                </button>
+            </div>
+            <button @click="processOrder()" :disabled="!paymentMethod" class="w-full bg-gojekGreen text-white py-3 rounded-full font-bold shadow-md disabled:bg-slate-300">Pesan Sekarang</button>
+        </div>
+        
+        <div x-show="showDetailModal" class="fixed inset-0 bg-black/50 z-50" @click="showDetailModal = false" x-transition.opacity></div>
+        <div x-show="showDetailModal" class="fixed bottom-0 left-0 w-full max-w-md bg-white z-50 rounded-t-2xl p-5 shadow-2xl h-[60vh] flex flex-col" x-transition:enter="slide-up-enter-active" x-transition:enter-start="slide-up-enter-start">
+            <div class="w-10 h-1 bg-slate-300 rounded-full mx-auto mb-5"></div>
+            <template x-if="selectedOrder">
+                <div>
+                    <h3 class="text-lg font-bold text-gojekDark mb-1">Detail Pesanan</h3>
+                    <p class="text-xs text-slate-400 mb-4" x-text="new Date(selectedOrder.timestamp).toLocaleString()"></p>
+                    <div class="bg-slate-50 p-4 rounded-xl space-y-2 mb-4">
+                        <template x-if="selectedOrder.itemsDetail"><template x-for="item in selectedOrder.itemsDetail"><div class="flex justify-between text-sm"><span class="text-slate-600" x-text="item.name"></span><span class="font-bold text-slate-800" x-text="'Rp '+item.price.toLocaleString('id-ID')"></span></div></template></template>
+                        <template x-if="!selectedOrder.itemsDetail"><p class="text-sm text-slate-600" x-text="selectedOrder.items"></p></template>
+                        <div class="border-t border-slate-200 pt-2 flex justify-between mt-2 font-bold"><span class="text-gojekDark">Total</span><span class="text-gojekGreen" x-text="'Rp '+selectedOrder.total.toLocaleString('id-ID')"></span></div>
+                    </div>
+                    <div class="text-center text-xs font-bold text-slate-400 border border-slate-200 py-2 rounded-lg" x-text="'Metode: ' + selectedOrder.paymentMethod"></div>
+                </div>
+            </template>
+        </div>
+
+    </div>
+</body>
+</html>

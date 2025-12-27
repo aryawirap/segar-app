@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Masuk - SEGAR</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: { sans: ['Plus Jakarta Sans', 'sans-serif'] },
+                    colors: {
+                        gojekGreen: '#00AA13', // Warna Khas Gojek
+                        gojekDark: '#1C1C1C',
+                        gojekGray: '#F2F2F2'
+                    },
+                    animation: {
+                        'pulse-fast': 'pulse 1.5s cubic-bezier(0.4, 0, 0.6, 1) infinite',
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body { background-color: #ffffff; }
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        [x-cloak] { display: none !important; }
+    </style>
+</head>
+<body class="flex items-center justify-center min-h-screen bg-gray-50">
+
+    <div x-data="loginApp" x-cloak class="w-full h-full flex items-center justify-center">
+
+        <div x-show="showSplash" 
+             x-transition:leave="transition ease-out duration-700"
+             x-transition:leave-start="opacity-100 transform scale-100"
+             x-transition:leave-end="opacity-0 transform scale-105"
+             class="fixed inset-0 z-[100] bg-gojekGreen flex flex-col items-center justify-center text-white">
+            
+            <div class="relative w-32 h-32 flex items-center justify-center mb-6">
+                <div class="absolute inset-0 bg-white opacity-20 rounded-full animate-ping"></div>
+                <div class="absolute inset-0 bg-white rounded-full flex items-center justify-center shadow-xl z-10">
+                     <img src="snapedit_1765877548059.png" alt="Logo" class="w-20 h-20 object-contain">
+                </div>
+            </div>
+
+            <h1 class="text-4xl font-extrabold tracking-tight mb-2">SEGAR</h1>
+            <p class="text-sm font-medium opacity-90 tracking-widest uppercase">Powered by SayurDesa</p>
+
+            <div class="absolute bottom-10 flex space-x-2">
+                <div class="w-2.5 h-2.5 bg-white rounded-full animate-bounce" style="animation-delay: 0s"></div>
+                <div class="w-2.5 h-2.5 bg-white rounded-full animate-bounce" style="animation-delay: 0.1s"></div>
+                <div class="w-2.5 h-2.5 bg-white rounded-full animate-bounce" style="animation-delay: 0.2s"></div>
+            </div>
+        </div>
+        <div class="w-full max-w-sm h-screen sm:h-auto sm:rounded-[40px] bg-white sm:shadow-2xl sm:border border-gray-100 relative flex flex-col overflow-hidden transition-all duration-500"
+             x-show="!showSplash"
+             x-transition:enter="transition ease-out duration-500 delay-300"
+             x-transition:enter-start="opacity-0 translate-y-10"
+             x-transition:enter-end="opacity-100 translate-y-0">
+            
+            <div class="h-64 bg-gojekGreen relative flex flex-col items-center justify-center text-white rounded-b-[50px] shadow-lg z-10">
+                <div class="w-32 h-32 bg-white rounded-full flex items-center justify-center shadow-md mb-4">
+                    <img src="snapedit_1765877548059.png" alt="Logo" class="w-24 h-24 object-contain">
+                </div>
+                <h1 class="text-3xl font-extrabold tracking-tight">SEGAR</h1>
+                <p class="text-xs font-semibold opacity-90 mt-1">Pasti Ada Jalan Buat Makan Sehat</p>
+            </div>
+
+            <div class="flex-1 px-8 pt-10 pb-8 flex flex-col">
+                
+                <div class="bg-gojekGray p-1.5 rounded-full flex relative mb-8">
+                    <div class="absolute top-1.5 bottom-1.5 w-[calc(50%-6px)] bg-white rounded-full shadow-sm transition-all duration-300 ease-[cubic-bezier(0.4,0,0.2,1)]"
+                         :class="role === 'pedagang' ? 'left-1.5' : 'left-[calc(50%+3px)]'"></div>
+
+                    <button @click="setRole('pedagang')" class="flex-1 py-3 text-sm font-bold rounded-full relative z-10 transition-colors" :class="role === 'pedagang' ? 'text-gojekGreen' : 'text-gray-500'">Mitra</button>
+                    <button @click="setRole('pelanggan')" class="flex-1 py-3 text-sm font-bold rounded-full relative z-10 transition-colors" :class="role === 'pelanggan' ? 'text-gojekGreen' : 'text-gray-500'">Warga</button>
+                </div>
+
+                <div class="mb-6">
+                    <h2 class="text-2xl font-bold text-gojekDark" x-text="role === 'pedagang' ? 'Login Mitra Juara' : 'Selamat Datang Warga'"></h2>
+                    <p class="text-sm text-gray-500 mt-1">Masuk dulu yuk biar bisa transaksi.</p>
+                </div>
+
+                <div class="space-y-4">
+                    <div class="relative">
+                        <input type="text" x-model="creds.username" readonly class="w-full bg-white border border-gray-200 rounded-2xl px-5 py-4 text-gojekDark font-bold focus:outline-none focus:border-gojekGreen focus:ring-1 focus:ring-gojekGreen transition" placeholder="Username">
+                        <div class="absolute right-5 top-4 text-green-500"><svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd" /></svg></div>
+                    </div>
+                    <div class="relative">
+                        <input type="password" x-model="creds.password" readonly class="w-full bg-white border border-gray-200 rounded-2xl px-5 py-4 text-gojekDark font-bold focus:outline-none focus:border-gojekGreen focus:ring-1 focus:ring-gojekGreen transition" placeholder="Password">
+                    </div>
+                </div>
+
+                <div class="flex-1"></div>
+
+                <button @click="handleLogin()" 
+                    class="w-full py-4 rounded-full text-white font-bold text-lg shadow-xl active:scale-95 transition-all duration-200 flex justify-center items-center gap-2"
+                    :class="role === 'pedagang' ? 'bg-gojekGreen hover:bg-green-700' : 'bg-gojekGreen hover:bg-green-700'">
+                    <span x-show="!loading">Masuk Sekarang</span>
+                    <span x-show="loading" class="animate-pulse">Loading...</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        document.addEventListener('alpine:init', () => {
+            Alpine.data('loginApp', () => ({
+                role: 'pedagang', 
+                creds: { username: '', password: '' }, 
+                loading: false,
+                showSplash: true, // Variable kontrol splash screen
+
+                init() { 
+                    // Simulasi loading selama 2.5 detik
+                    setTimeout(() => {
+                        this.showSplash = false;
+                    }, 2500);
+
+                    this.updateCreds(); 
+                },
+                
+                setRole(r) { this.role = r; this.updateCreds(); },
+                
+                updateCreds() {
+                    if(this.role === 'pedagang') { this.creds = { username: 'tukang_sayur', password: '123' }; } 
+                    else { this.creds = { username: 'I Gede Ngurah Arya Wira Putra', password: '123' }; }
+                },
+                
+                handleLogin() {
+                    if(this.loading) return; this.loading = true;
+                    setTimeout(() => {
+                        window.location.href = this.role === 'pedagang' ? 'pedagang.html' : 'pelanggan.html';
+                    }, 1000);
+                }
+            }));
+        });
+    </script>
+</body>
+</html>
